@@ -40,7 +40,7 @@ button,.btn{cursor:pointer;font-weight:600;display:inline-block;text-decoration:
 <div class="row"><button class="go" id="make">Jadikan lagu</button></div><p id="err" role="alert"></p></section>
 
 <section id="hasil" hidden class="two">
-<div><h2 id="title"></h2><div class="row"><button class="go" id="play">Putar</button><button id="stop">Berhenti</button><a class="btn" href="#buat">Ubah</a></div>
+<div><h2 id="title"></h2><div class="row"><button class="go" id="play">Putar</button><button id="stop">Berhenti</button><a class="btn" href="#buat">Ubah</a><button id="dl" hidden>Buat video MP4</button><button id="save" class="go" hidden>Unduh video</button></div>
 <p class="small">Geser nada naik atau turun untuk mengubah melodi.</p><canvas id="roll" width="800" height="300"></canvas><p id="words"></p></div>
 <div id="stage"></div></section>
 </main>
@@ -87,10 +87,31 @@ const themes={Semangat:'bangun pagi kejar mimpi|langkahku tak akan berhenti|jatu
 for(const t in themes)$('tema').add(new Option(t));
 $('jenis').onchange=()=>{const k=$('jenis').value==='cover';$('cov').hidden=!k;$('lirik').hidden=$('lirik').previousElementSibling.hidden=k};
 let clip=null;
-const show=v=>{$('roll').hidden=$('roll').previousElementSibling.hidden=v};
+const show=v=>{$('roll').hidden=$('roll').previousElementSibling.hidden=v;$('dl').hidden=!v;$('save').hidden=true};
+let srcFile,abort=null,hasil;
+$('dl').onclick=async()=>{stop();$('save').hidden=true;const msg=$('words');if(!window.MediaRecorder)return msg.textContent='Browser ini tidak bisa membuat video.';
+try{const ctx=ac=new AudioContext,v=document.createElement('video');v.muted=true;v.playsInline=true;v.src=URL.createObjectURL(srcFile);
+await new Promise(ok=>{v.onloadeddata=v.onerror=ok;setTimeout(ok,8000)});
+const has=v.videoWidth>0,k=has?Math.min(1,1280/Math.max(v.videoWidth,v.videoHeight)):1,c=document.createElement('canvas');
+c.width=has?Math.round(v.videoWidth*k/2)*2:1280;c.height=has?Math.round(v.videoHeight*k/2)*2:720;const x=c.getContext('2d');
+const paint=()=>{if(has)x.drawImage(v,0,0,c.width,c.height);else{x.fillStyle='#0a55e0';x.fillRect(0,0,1280,720);x.fillStyle='#fff';x.textAlign='center';x.font='bold 64px sans-serif';x.fillText($('title').textContent,640,370,1200)}};
+if(has)await v.play();if(ac!==ctx)return;paint();
+const dest=ctx.createMediaStreamDestination(),s=ctx.createBufferSource();s.buffer=clip;s.connect(dest);s.connect(ctx.destination);
+const type=['video/mp4;codecs=avc1.42E01E,mp4a.40.2','video/mp4','video/webm'].find(t=>MediaRecorder.isTypeSupported(t));
+const rec=new MediaRecorder(new MediaStream([...c.captureStream(30).getVideoTracks(),...dest.stream.getAudioTracks()]),{mimeType:type}),parts=[],timer=setInterval(paint,33);let batal=false;
+rec.ondataavailable=e=>parts.push(e.data);
+rec.onstop=()=>{clearInterval(timer);v.pause();$('dl').disabled=false;if(batal)return msg.textContent='Pembuatan video dibatalkan.';
+const ext=type.includes('mp4')?'mp4':'webm';hasil={filename:($('title').textContent||'indovoca')+'.'+ext,data:new Blob(parts,{type})};$('save').hidden=false;
+msg.textContent=ext==='mp4'?'Video MP4 siap. Tekan Unduh video.':'Browser ini hanya bisa membuat WEBM. Buka di Chrome atau Safari terbaru untuk MP4.'};
+abort=()=>{batal=true;abort=null;rec.stop()};
+s.onended=()=>{if(abort){abort=null;rec.stop();stop()}};
+$('dl').disabled=true;msg.textContent='Merekam video selama lagunya berjalan. Jangan pindah tab.';rec.start();s.start()}
+catch(e){$('dl').disabled=false;msg.textContent='Video gagal dibuat. Coba file MP4 lain atau browser Chrome.'}};
+$('save').onclick=async()=>{const d=await window.claude?.use('downloads');if(!d)return $('words').textContent='Unduhan tidak tersedia di tampilan ini.';
+try{await d.save(hasil)}catch(e){$('words').textContent='Video belum tersimpan. Tekan Unduh video lagi.'}};
 function shift(x,r){const N=2048,H=N/4,y=new Float32Array(x.length);for(let p=0;p<x.length;p+=H)for(let i=0;i<N&&p+i<y.length;i++){const q=p+i*r,j=q|0;if(j+1>=x.length)break;y[p+i]+=(x[j]+(x[j+1]-x[j])*(q-j))*(.5-.5*Math.cos(2*Math.PI*i/N))*.5}return y}
 async function voiceCover(){const f=$('file').files[0],err=$('err');if(!f)return err.textContent='Pilih file MP3 atau MP4 dulu.';$('make').disabled=true;err.textContent='Sedang mengubah suara…';
-try{const c=new AudioContext,a=await c.decodeAudioData(await f.arrayBuffer());await new Promise(ok=>setTimeout(ok,50));const out=c.createBuffer(a.numberOfChannels,a.length,a.sampleRate);for(let i=0;i<a.numberOfChannels;i++)out.copyToChannel(shift(a.getChannelData(i),+$('vc').value),i);c.close();clip=out;err.textContent='';show(true);$('title').textContent=$('judul').value.trim()||f.name.replace(/\.[^.]+$/,'');$('words').textContent='Tekan Putar untuk mendengar hasilnya.';location.hash='hasil'}
+try{const c=new AudioContext,a=await c.decodeAudioData(await f.arrayBuffer());await new Promise(ok=>setTimeout(ok,50));const out=c.createBuffer(a.numberOfChannels,a.length,a.sampleRate);for(let i=0;i<a.numberOfChannels;i++)out.copyToChannel(shift(a.getChannelData(i),+$('vc').value),i);c.close();clip=out;srcFile=f;err.textContent='';show(true);$('title').textContent=$('judul').value.trim()||f.name.replace(/\.[^.]+$/,'');$('words').textContent='Tekan Putar untuk mendengar hasilnya.';location.hash='hasil'}
 catch(e){err.textContent='File ini tidak bisa dibaca. Coba MP3 atau MP4 lain.'}
 $('make').disabled=false}
 function playClip(){ac=new AudioContext;singing=true;const s=ac.createBufferSource(),an=ac.createAnalyser(),d=new Uint8Array(an.fftSize);s.buffer=clip;s.connect(an).connect(ac.destination);s.onended=()=>{if(ac&&s.context===ac)stop()};s.start();let open=false;(function tick(){an.getByteTimeDomainData(d);let e=0;for(const v of d)e+=(v-128)**2;const o=Math.sqrt(e/d.length)>14;if(o!==open)mouth(open=o);raf=requestAnimationFrame(tick)})()}
@@ -133,7 +154,7 @@ if(c&&!/^[mnlrwy]/.test(c))tone(t,.04,/^[sczj]/.test(c)?4500:1800,.08);
 o.type='sawtooth';o.frequency.setValueAtTime(hz(n.m)*.97,t);o.frequency.exponentialRampToValueAtTime(hz(n.m),t+.06);l.frequency.value=5.5;dp.gain.setValueAtTime(0,t);dp.gain.linearRampToValueAtTime(hz(n.m)*.012,t+d);l.connect(dp).connect(o.frequency);
 V[vw].forEach((F,i)=>{const q=ac.createBiquadFilter(),a=ac.createGain();q.type='bandpass';q.Q.value=7+i*3;q.frequency.setValueAtTime(c?F*.6:F,t);q.frequency.linearRampToValueAtTime(F,t+.08);a.gain.value=[1.3,.8,.35][i];o.connect(q).connect(a).connect(env)});
 env.gain.setValueAtTime(0,t);env.gain.linearRampToValueAtTime(.35,t+.03);env.gain.setValueAtTime(.35,t+d-.05);env.gain.linearRampToValueAtTime(0,t+d);env.connect(ac.destination);o.start(t);l.start(t);o.stop(t+d);l.stop(t+d)}
-function stop(){if(ac)ac.close();ac=null;cancelAnimationFrame(raf);singing=false;pos=0;mouth();draw()}
+function stop(){if(abort)abort();if(ac)ac.close();ac=null;cancelAnimationFrame(raf);singing=false;pos=0;mouth();draw()}
 function play(){stop();if(clip)return playClip();ac=new AudioContext;singing=true;const st=30/bpm,t0=ac.currentTime+.15,end=total();
 notes.forEach(n=>sing(t0+n.s*st,n.l*st,n));
 for(let c=0;c<end;c+=4){const n=notes.find(n=>n.s>=c&&n.s<c+4);tone(t0+c*st,.15,90,.5);tone(t0+(c+2)*st,.05,900,.12);if(n)[-12,-5,0].forEach(i=>tone(t0+c*st,st*4,hz(n.m+i),.07))}
