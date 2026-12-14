@@ -40,7 +40,7 @@ button,.btn{cursor:pointer;font-weight:600;display:inline-block;text-decoration:
 <div class="row"><button class="go" id="make">Jadikan lagu</button></div><p id="err" role="alert"></p></section>
 
 <section id="hasil" hidden class="two">
-<div><h2 id="title"></h2><div class="row"><button class="go" id="play">Putar</button><button id="stop">Berhenti</button><a class="btn" href="#buat">Ubah</a><button id="dl" hidden>Buat video MP4</button><button id="save" class="go" hidden>Unduh video</button></div>
+<div><h2 id="title"></h2><div class="row"><button class="go" id="play">Putar</button><button id="stop">Berhenti</button><a class="btn" href="#buat">Ubah</a><button id="dl" hidden>Buat video MP4</button><button id="dj" hidden>Video Indovoca joget</button><button id="save" class="go" hidden>Unduh video</button></div>
 <p class="small">Geser nada naik atau turun untuk mengubah melodi.</p><canvas id="roll" width="800" height="300"></canvas><p id="words"></p></div>
 <div id="stage"></div></section>
 </main>
@@ -54,16 +54,23 @@ let mouth=()=>{},notes=[],bpm=110,ac,raf,singing=false;
 // ---------- karakter 3D ----------
 function init3D(){
 window.createImageBitmap=undefined; // tekstur dimuat lewat <img>
-const R=new THREE.WebGLRenderer({antialias:true,alpha:true});R.setPixelRatio(Math.min(devicePixelRatio,2));R.outputEncoding=THREE.sRGBEncoding;$('view').append(R.domElement);
+const R=new THREE.WebGLRenderer({antialias:true,alpha:true,preserveDrawingBuffer:true});R.setPixelRatio(Math.min(devicePixelRatio,2));R.outputEncoding=THREE.sRGBEncoding;$('view').append(R.domElement);
 const S=new THREE.Scene,C=new THREE.PerspectiveCamera(28,1,.1,100);C.position.set(0,2.1,10);
 S.add(new THREE.AmbientLight(0xffffff,.8));const sun=new THREE.DirectionalLight(0xffffff,.3);sun.position.set(2,4,5);S.add(sun);
-const ch=new THREE.Group;S.add(ch);let blink=()=>{};
+const ch=new THREE.Group;S.add(ch);let blink=()=>{},dance=()=>{};
 async function load(buf){const gltf=await new Promise((ok,no)=>new THREE.GLTFLoader().parse(buf,'',ok,no));
 const x=gltf.parser.json.extensions||{},v1=x.VRMC_vrm,v0=x.VRM,m=gltf.scene;
 const node=i=>gltf.parser.getDependency('node',i);
 const bone=async n=>{const hb=(v1||v0||{}).humanoid;if(!hb)return;const i=v1?hb.humanBones[n]?.node:hb.humanBones.find(b=>b.bone===n)?.node;return i==null?null:node(i)};
 // turunkan lengan dari pose T
 for(const[n,z]of[['leftUpperArm',-1.25],['rightUpperArm',1.25]]){const b=await bone(n);if(b)b.rotation.z=v1?z:-z}
+const rig={};for(const n of['spine','chest','head','leftUpperArm','rightUpperArm','leftLowerArm','rightLowerArm','leftUpperLeg','rightUpperLeg','leftLowerLeg','rightLowerLeg']){const b=await bone(n);if(b)rig[n]=[b,b.rotation.clone()]}
+const put=(n,x,y,z)=>{const r=rig[n];if(r)r[0].rotation.set(r[1].x+x,r[1].y+y,r[1].z+z)};
+dance=(t,on)=>{const q=on?t/1000*Math.PI*2:0,s=Math.sin(q),s2=Math.sin(q*2),A=on?1:0,f=v1?1:-1,phase=Math.floor(t/4000)%2;
+const L=A*(phase?.5+.5*Math.sin(q*.5):Math.max(0,s)),R=A*(phase?.5+.5*Math.sin(q*.5):Math.max(0,-s));
+put('spine',A*.04*s2,A*.15*s,A*.1*s);put('chest',0,A*.1*s,A*.05*s);put('head',A*.08*s2,0,-A*.12*s);
+put('leftUpperArm',0,0,f*1.7*L);put('rightUpperArm',0,0,-f*1.7*R);put('leftLowerArm',0,0,f*1.3*L);put('rightLowerArm',0,0,-f*1.3*R);
+const kl=A*Math.max(0,s)*.35,kr=A*Math.max(0,-s)*.35;put('leftUpperLeg',-f*kl,0,0);put('leftLowerLeg',f*kl*2,0,0);put('rightUpperLeg',-f*kr,0,0);put('rightLowerLeg',f*kr*2,0,0)};
 const exp={};for(const n of['aa','blink']){const binds=v1?.expressions?.preset?.[n]?.morphTargetBinds||[],list=[];for(const b of binds){(await node(b.node)).traverse(o=>{if(o.morphTargetInfluences)list.push([o,b.index,b.weight])})}exp[n]=w=>list.forEach(([o,i,k])=>o.morphTargetInfluences[i]=w*k)}
 m.traverse(o=>o.frustumCulled=false);
 const box=new THREE.Box3().setFromObject(m),k=4.2/(box.max.y-box.min.y);m.scale.setScalar(k);m.position.y=-box.min.y*k;if(v0)m.rotation.y=Math.PI;
@@ -76,7 +83,7 @@ $('model').onchange=async e=>{const f=e.target.files[0];if(f)load(await f.arrayB
 const size=()=>{const e=R.domElement.parentElement,w=e.clientWidth,h=e.clientHeight;if(!w)return;R.setSize(w,h);C.aspect=w/h;C.updateProjectionMatrix()};
 new ResizeObserver(size).observe($('view'));
 let rot=0,px=null;$('view').onpointerdown=e=>px=e.clientX;addEventListener('pointerup',()=>px=null);addEventListener('pointermove',e=>{if(px!=null){rot+=(e.clientX-px)*.01;px=e.clientX}});
-(function loop(t){ch.rotation.y=rot;ch.position.y=singing?Math.abs(Math.sin(t/180))*.04:0;blink(t%3800<130?1:0);R.render(S,C);requestAnimationFrame(loop)})(0);
+(function loop(t){ch.rotation.y=rot+(singing?Math.sin(t/1000*Math.PI)*.25:0);ch.position.y=singing?Math.abs(Math.sin(t/1000*Math.PI*2))*.08:0;ch.position.x=singing?Math.sin(t/1000*Math.PI)*.18:0;dance(t,singing);blink(t%3800<130?1:0);R.render(S,C);requestAnimationFrame(loop)})(0);
 }
 try{init3D()}catch(e){$('view').textContent='Karakter 3D tidak bisa dimuat di perangkat ini.'}
 
@@ -87,27 +94,29 @@ const themes={Semangat:'bangun pagi kejar mimpi|langkahku tak akan berhenti|jatu
 for(const t in themes)$('tema').add(new Option(t));
 $('jenis').onchange=()=>{const k=$('jenis').value==='cover';$('cov').hidden=!k;$('lirik').hidden=$('lirik').previousElementSibling.hidden=k};
 let clip=null;
-const show=v=>{$('roll').hidden=$('roll').previousElementSibling.hidden=v;$('dl').hidden=!v;$('save').hidden=true};
+const show=v=>{$('roll').hidden=$('roll').previousElementSibling.hidden=v;$('dl').hidden=$('dj').hidden=!v;$('save').hidden=true};
 let srcFile,abort=null,hasil;
-$('dl').onclick=async()=>{stop();$('save').hidden=true;const msg=$('words');if(!window.MediaRecorder)return msg.textContent='Browser ini tidak bisa membuat video.';
-try{const ctx=ac=new AudioContext,v=document.createElement('video');v.muted=true;v.playsInline=true;v.src=URL.createObjectURL(srcFile);
-await new Promise(ok=>{v.onloadeddata=v.onerror=ok;setTimeout(ok,8000)});
+$('dl').onclick=()=>rekam(false);$('dj').onclick=()=>rekam(true);
+async function rekam(joget){stop();$('save').hidden=true;const msg=$('words');if(!window.MediaRecorder)return msg.textContent='Browser ini tidak bisa membuat video.';
+try{const ctx=ac=new AudioContext,v=document.createElement('video');v.muted=true;v.playsInline=true;if(!joget){v.src=URL.createObjectURL(srcFile);await new Promise(ok=>{v.onloadeddata=v.onerror=ok;setTimeout(ok,8000)})}
 const has=v.videoWidth>0,k=has?Math.min(1,1280/Math.max(v.videoWidth,v.videoHeight)):1,c=document.createElement('canvas');
-c.width=has?Math.round(v.videoWidth*k/2)*2:1280;c.height=has?Math.round(v.videoHeight*k/2)*2:720;const x=c.getContext('2d');
-const paint=()=>{if(has)x.drawImage(v,0,0,c.width,c.height);else{x.fillStyle='#0a55e0';x.fillRect(0,0,1280,720);x.fillStyle='#fff';x.textAlign='center';x.font='bold 64px sans-serif';x.fillText($('title').textContent,640,370,1200)}};
+c.width=joget?720:has?Math.round(v.videoWidth*k/2)*2:1280;c.height=joget?1280:has?Math.round(v.videoHeight*k/2)*2:720;const x=c.getContext('2d');
+const an=ctx.createAnalyser(),d=new Uint8Array(an.fftSize);let open=false;
+const paint=()=>{an.getByteTimeDomainData(d);let e=0;for(const n of d)e+=(n-128)**2;const o=Math.sqrt(e/d.length)>14;if(o!==open)mouth(open=o);
+if(joget){x.fillStyle='#0a2a7a';x.fillRect(0,0,720,1280);const r=document.querySelector('#view canvas');if(r){const H=1150,W=H*r.width/r.height;x.drawImage(r,(720-W)/2,110,W,H)}x.fillStyle='#fff';x.textAlign='center';x.font='bold 46px sans-serif';x.fillText($('title').textContent,360,80,660)}else if(has)x.drawImage(v,0,0,c.width,c.height);else{x.fillStyle='#0a55e0';x.fillRect(0,0,1280,720);x.fillStyle='#fff';x.textAlign='center';x.font='bold 64px sans-serif';x.fillText($('title').textContent,640,370,1200)}};
 if(has)await v.play();if(ac!==ctx)return;paint();
-const dest=ctx.createMediaStreamDestination(),s=ctx.createBufferSource();s.buffer=clip;s.connect(dest);s.connect(ctx.destination);
+const dest=ctx.createMediaStreamDestination(),s=ctx.createBufferSource();s.buffer=clip;s.connect(an);s.connect(dest);s.connect(ctx.destination);
 const type=['video/mp4;codecs=avc1.42E01E,mp4a.40.2','video/mp4','video/webm'].find(t=>MediaRecorder.isTypeSupported(t));
 const rec=new MediaRecorder(new MediaStream([...c.captureStream(30).getVideoTracks(),...dest.stream.getAudioTracks()]),{mimeType:type}),parts=[],timer=setInterval(paint,33);let batal=false;
 rec.ondataavailable=e=>parts.push(e.data);
-rec.onstop=()=>{clearInterval(timer);v.pause();$('dl').disabled=false;if(batal)return msg.textContent='Pembuatan video dibatalkan.';
+rec.onstop=()=>{clearInterval(timer);v.pause();$('dl').disabled=$('dj').disabled=false;if(batal)return msg.textContent='Pembuatan video dibatalkan.';
 const ext=type.includes('mp4')?'mp4':'webm';hasil={filename:($('title').textContent||'indovoca')+'.'+ext,data:new Blob(parts,{type})};$('save').hidden=false;
 msg.textContent=ext==='mp4'?'Video MP4 siap. Tekan Unduh video.':'Browser ini hanya bisa membuat WEBM. Buka di Chrome atau Safari terbaru untuk MP4.'};
 abort=()=>{batal=true;abort=null;rec.stop()};
 s.onended=()=>{if(abort){abort=null;rec.stop();stop()}};
-$('dl').disabled=true;msg.textContent='Merekam video selama lagunya berjalan. Jangan pindah tab.';rec.start();s.start()}
-catch(e){$('dl').disabled=false;msg.textContent='Video gagal dibuat. Coba file MP4 lain atau browser Chrome.'}};
-$('save').onclick=async()=>{const d=await window.claude?.use('downloads');if(!d)return $('words').textContent='Unduhan tidak tersedia di tampilan ini.';
+$('dl').disabled=$('dj').disabled=true;msg.textContent='Merekam video selama lagunya berjalan. Jangan pindah tab.';rec.start();s.start();singing=true}
+catch(e){$('dl').disabled=$('dj').disabled=false;msg.textContent='Video gagal dibuat. Coba file MP4 lain atau browser Chrome.'}}
+$('save').onclick=async()=>{if(!window.claude){const l=document.createElement('a');l.href=URL.createObjectURL(hasil.data);l.download=hasil.filename;document.body.append(l);l.click();l.remove();return}const d=await window.claude?.use('downloads');if(!d)return $('words').textContent='Unduhan tidak tersedia di tampilan ini.';
 try{await d.save(hasil)}catch(e){$('words').textContent='Video belum tersimpan. Tekan Unduh video lagi.'}};
 function shift(x,r){const N=2048,H=N/4,y=new Float32Array(x.length);for(let p=0;p<x.length;p+=H)for(let i=0;i<N&&p+i<y.length;i++){const q=p+i*r,j=q|0;if(j+1>=x.length)break;y[p+i]+=(x[j]+(x[j+1]-x[j])*(q-j))*(.5-.5*Math.cos(2*Math.PI*i/N))*.5}return y}
 async function voiceCover(){const f=$('file').files[0],err=$('err');if(!f)return err.textContent='Pilih file MP3 atau MP4 dulu.';$('make').disabled=true;err.textContent='Sedang mengubah suara…';
